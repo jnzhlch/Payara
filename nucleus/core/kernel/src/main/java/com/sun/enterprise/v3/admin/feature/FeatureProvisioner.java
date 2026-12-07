@@ -26,6 +26,9 @@ import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.glassfish.api.event.EventListener;
+import org.glassfish.api.event.EventTypes;
+import org.glassfish.api.event.Events;
 import org.jvnet.hk2.annotations.Service;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
@@ -34,6 +37,7 @@ import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 import org.osgi.framework.wiring.FrameworkWiring;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import static java.util.Collections.emptyList;
@@ -57,6 +61,16 @@ public class FeatureProvisioner {
     private static final String FEATURES_DIR = "config/features";
     private static final String[] MANIFEST_DIRS = {"config/features"};
     private static final long PREFLIGHT_TIMEOUT_MS = 120_000;
+
+    /**
+     * 装配完成事件名（bug B 收尾集成点契约, 见 PLAN.md 2026-12-07 调查结论）:
+     * 监听者以 {@code EventTypes.create(同名, Set.class)} 匹配, hook = 本次装配的
+     * 特性闭包 Set&lt;String&gt;。kernel 不依赖资源模块——资源/配置补装逻辑在监听者侧实现。
+     */
+    public static final String FEATURE_PROVISIONED_EVENT = "payara_feature_provisioned";
+
+    @Inject
+    private Events events;
 
     /** 装配结果 */
     public static final class Result {
@@ -107,8 +121,23 @@ public class FeatureProvisioner {
 
         if (!dryRun && !delta.isEmpty()) {
             installAndStart(ctx, delta);
+            notifyProvisioned(closureFeatures);
         }
         return new Result(dryRun ? emptyList() : delta, jars.size(), dryRun);
+    }
+
+    /**
+     * 装配成功后同步广播（send 异步则命令返回与补装完成之间有竞态窗口;
+     * 监听者异常相互隔离——补装失败不影响已完成的 bundle 装配）。
+     */
+    private void notifyProvisioned(Set<String> features) {
+        try {
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            EventTypes<Set> type = EventTypes.create(FEATURE_PROVISIONED_EVENT, Set.class);
+            events.send(new EventListener.Event<>(type, features), false);
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "特性装配完成事件发送失败（不影响装配结果）", e);
+        }
     }
 
     /** 回滚: 卸载本批 bundle（跳过 ACTIVE 且被引用者, 记日志从宽） */
@@ -139,17 +168,16 @@ public class FeatureProvisioner {
         throw new IllegalStateException("特性装配仅 OSGi 模式支持 (当前类加载器不是 bundle 加载器)");
     }
 
+    /**
+     * 按 location 查找已装 bundle：双向 URI 规范化后精确相等（第二段模糊匹配 endsWith
+     * 会把尾部恰好相同的其他 location 误判为「已装」→ 增量漏掉该 jar → 漏装，
+     * 见 PLAN.md 遗留 bug A）。精确匹配漏判已装是良性的：installBundle 对同
+     * location 幂等（返回已有实例），start 已激活 bundle 为 no-op。
+     */
     private Bundle findInstalled(BundleContext ctx, String locationOrUri) {
         String want = toUri(locationOrUri);
         for (Bundle b : ctx.getBundles()) {
-            if (want.equals(String.valueOf(b.getLocation()))) {
-                return b;
-            }
-        }
-        // 位置串可能是原始路径形态
-        for (Bundle b : ctx.getBundles()) {
-            String loc = String.valueOf(b.getLocation());
-            if (loc.endsWith(want) || want.equals("file:/" + loc.replace('\\', '/'))) {
+            if (want.equals(toUri(String.valueOf(b.getLocation())))) {
                 return b;
             }
         }
