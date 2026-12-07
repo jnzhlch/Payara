@@ -47,6 +47,7 @@ SEMANTIC = {
 DEPS = {
     'web': ['cdi'],
     'admin-rest': ['jersey'],
+    'jpa': ['jca'],   # 2026-11-25: jpa 测试应用经 jca (connector/connectors-runtime) 装载验证
 }
 
 # 生成草稿里已知不可解析、需从清单剔除的 jar（与全量发行版同等状态）
@@ -73,8 +74,8 @@ def main():
         if name in EXCLUDE:
             jars = [j for j in jars if j not in EXCLUDE[name]]
         target = os.path.join(out_dir, name + '.properties')
-        if name in ('web', 'cdi', 'admin-rest') and os.path.isfile(os.path.join(verified_dir, name + '.properties')):
-            continue  # 用验证版
+        if os.path.isfile(os.path.join(verified_dir, name + '.properties')):
+            continue  # 用验证版（verified-dir 有同名即跳过, 勿再硬编码特性名）
         if os.path.isfile(target):
             # 合并到已存在文件（多 packager 同名）
             cur = re.search(r'feature\.bundles=(.+)', open(target, encoding='utf-8').read()).group(1)
@@ -99,11 +100,7 @@ def main():
         if deps and 'feature.dependencies' not in txt:
             txt = txt.replace('feature.bundles=', 'feature.dependencies=%s\nfeature.bundles=' % ','.join(deps), 1)
         txt = txt.replace('(生成草稿, 未 boot 验证)', '')
-        # 验证版头部第一行注释替换为验证标记
-        lines = txt.split('\n')
-        if lines and lines[0].startswith('#'):
-            lines[0] = '# 特性: %s (boot 验证通过)' % name
-            txt = '\n'.join(lines)
+        # 头部注释由 verified 文件自带（可含验证状态细节, 勿统一改写以免丢失描述）
         open(os.path.join(out_dir, f), 'w', encoding='utf-8', newline='\n').write(txt)
         emitted.append(name + '(verified)')
 

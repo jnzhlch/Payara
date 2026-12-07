@@ -139,6 +139,7 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - 产出 .scratch/feature-resolution/dist-features/ 27 份 → 已发布到测试域 glassfish/config/features/（发行版级）
 - 端到端验证：移除域级清单后，解析器从发行版级读取 → 声明 web+admin-rest → 221 bundle 启动、管理 REST 200、hello 应用（持久化登记）自动加载服务（/hello 301 重定向为 context root 正常行为）
 - 语义命名映射表与依赖边在 emit-dist-features.py 内维护；新依赖边必须先过部署验证
+- 维护性修复（2026-12-07）：ejb-lite 16-jar 修正版提升为 verified（verified-features/ejb-lite.properties，头部如实标注 13/16 已覆盖、3 jar 待回归）；DEPS 补 jpa→jca 边；删除 emit 对 verified 头部的统一改写（避免丢失验证状态细节）；skip 硬编码列表改为「verified-dir 有同名即跳过」——否则重跑 emit 会把 ejb-lite 回退成 packager 4-jar 草稿并丢 jca 边
 
 ## 二期 P2-3 实施进展（2026-11-24~25）
 - ✅ 已提交：`c35ca697c3`/`cc3d3c385f`（feature-manager 元素）、`0aba6d3895`/`20ecffa341`（控制台短路）、`1d9e906d2c`（运行时装配 FeatureProvisioner + payara-add-feature 命令 + ADR 0002 修订）、`54afaffa05`（工具链归档）。已推送 origin。
