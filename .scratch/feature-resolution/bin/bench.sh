@@ -4,6 +4,7 @@
 #
 # 口径: 发出启动命令 → http://localhost:8080/ 首次返回任意 HTTP 响应的墙钟(ms)
 #       第 1 轮冷启动仅标记; 热启动中位 = 第 2..N 轮中位（默认 N=6 → 5 热轮）
+#       停机探测/stop-domain 走 127.0.0.1（localhost 偶发解析失败 → 残留 JVM 锁 osgi-cache）
 # 纪律: 结论只信同天同窗口 A/B; 环境噪声大时加大轮数
 #
 # 用法:
@@ -98,8 +99,8 @@ tune() {  # tune <label> — 配置最优三项
   wait_http "http://localhost:4848" 120 > /dev/null || die "4848 未就绪"
   asadmin "$run" set-hazelcast-configuration --enabled=false >> "$run/tune.log" 2>&1 \
     || die "set-hazelcast-configuration 失败, 见 $run/tune.log"
-  asadmin "$run" stop-domain --domaindir "$(dom_dir "$run")" "$DOMAIN" >> "$run/tune.log" 2>&1
-  wait_http_down "http://localhost:4848" 60
+  asadmin "$run" stop-domain --host 127.0.0.1 --domaindir "$(dom_dir "$run")" "$DOMAIN" >> "$run/tune.log" 2>&1
+  wait_http_down "http://127.0.0.1:4848" 60
   echo "== tune 2/3: 去 flashlight-agent =="
   local dxml="$run/install/domains/$DOMAIN/config/domain.xml"
   [ -f "$dxml" ] || die "domain.xml 不存在: $dxml"
@@ -140,8 +141,8 @@ run_payara() {  # run <label> [rounds]
     else
       echo "$i,$type,DNF>$TIMEOUT_S" | tee -a "$csv"; kill "$bgpid" 2>/dev/null || true
     fi
-    asadmin "$run" stop-domain --domaindir "$(dom_dir "$run")" "$DOMAIN" > /dev/null 2>&1 || true
-    wait_http_down "http://localhost:8080/" 90
+    asadmin "$run" stop-domain --host 127.0.0.1 --domaindir "$(dom_dir "$run")" "$DOMAIN" > /dev/null 2>&1 || true
+    wait_http_down "http://127.0.0.1:8080/" 90   # 停机探测走 127.0.0.1: localhost 偶发解析失败会留残留 JVM 锁 osgi-cache
     sleep 2
   done
   local median
@@ -178,7 +179,7 @@ run_tomcat() {  # tomcat <catalina_home> [rounds]
       echo "$i,$type,DNF>$TIMEOUT_S" | tee -a "$csv"
     fi
     ( unset CATALINA_HOME CATALINA_BASE; sh "$ch/bin/shutdown.sh" >/dev/null 2>&1 ) || true
-    wait_http_down "http://localhost:8080/" 90; sleep 2
+    wait_http_down "http://127.0.0.1:8080/" 90; sleep 2
   done
   python -I - "$csv" <<'PY'
 import sys, statistics
