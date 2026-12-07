@@ -139,3 +139,61 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - 产出 .scratch/feature-resolution/dist-features/ 27 份 → 已发布到测试域 glassfish/config/features/（发行版级）
 - 端到端验证：移除域级清单后，解析器从发行版级读取 → 声明 web+admin-rest → 221 bundle 启动、管理 REST 200、hello 应用（持久化登记）自动加载服务（/hello 301 重定向为 context root 正常行为）
 - 语义命名映射表与依赖边在 emit-dist-features.py 内维护；新依赖边必须先过部署验证
+
+## 二期 P2-3 实施进展（2026-11-24~25）
+- ✅ 已提交：`c35ca697c3`/`cc3d3c385f`（feature-manager 元素）、`0aba6d3895`/`20ecffa341`（控制台短路）、`1d9e906d2c`（运行时装配 FeatureProvisioner + payara-add-feature 命令 + ADR 0002 修订）、`54afaffa05`（工具链归档）。已推送 origin。
+- ✅ 机制验证：运行中装配 ejb-lite+jpa+concurro → 239 bundle 全部装入、habitat 补装生效（EJB/JPA 容器类注入成功）、声明写回
+- ⚠️ 遗留 bug A：**delta 误报 0**（findInstalled 二段匹配误判「已装」，实际安装成功——统计与日志错，行为对）
+- ⚠️ 遗留 bug B：**EJB 部署卡 JNDI**：DefaultManagedExecutorService 的 JNDI 绑定发生在启动期资源部署（当时 concurro 未装 → 绑定静默失败）；运行时装配 concurro 后未触发资源重部署 → java:comp/DefaultManagedExecutorService 查找失败。**收尾集成点 = 装配成功后触发 ResourcesManager 资源重部署（或重绑指定资源）**
+- ⚠️ 遗留 bug C：**JPA e2e 卡 EclipseLink persistence.xml schema 校验**（cvc-elt.1.a——裁剪 OSGi 下校验器拿不到 persistence XSD；RESOURCE_LOCAL 亦同）。方向：查 PersistenceUnitProcessor 的 XSD 加载链路（TCCL）与全量域的差异，或让 GlassFish 注册本地 schema 解析
+- 实现细节教训：feature-manager 元素用 asadmin set 创建过的情况 → getFeatureManager() 返回代理非 null（直写分支）；CommandTarget 在 org.glassfish.config.support 包；命令需 @PerLookup；kernel 需 osgi.core provided 依赖；config-api 改动必须 install 不能只 package
+
+## 遗留 bug 考证（2026-12-07，只读证据还原；本会话无法执行 java/服务器，验证序列见文末）
+
+### bug A（delta 误报 0）现场还原——误报实锤，机制待复现
+- 11-25 18:19:48 启动（boot-p33.log 行 95）：声明 [admin-rest, jpa, web] → 闭包 [admin-rest, cdi, jersey, jpa, web] → **230 bundle，不含 ejb-lite**（测试域 jpa.properties 已是带 jca 边的新版，jca 9 jar 亦无 concurro）
+- 19:04:04 `payara-add-feature ejb-lite`：目标 16、**增量 0 → installAndStart 从未执行**
+- 16 jar 对照 230 bundle 实际交集：**13 个真已装**（ejb-client/ejb-container/gf-ejb-connector/ejb-internal-api/exousia/rmic/security-ee/libpam4j/orb-connector/orb-enabler/deployment-javaee-core 经 cdi wiring 36 jar；glassfish-ee-api 经 jca），**3 个未装：concurro.jar、jakartaee-kernel.jar、stats77.jar**——delta 应=3，findInstalled 对这 3 个误判「已装」
+- 上次会话「findInstalled 二段匹配误判」方向成立；但 endsWith 误匹配的具体样本未闭合（形态/大小写差异按代码逻辑应导致漏判而非误判）。**修复前必须先复现取证**（Karpathy 纪律）：干净 cache 启动三特性域 → `payara-add-feature ejb-lite --dryrun`（若命令支持）→ 打印 16 jar 逐个 findInstalled 判定 + 运行框架真实 location 形态
+- 修复方向（取证后定）：二段模糊匹配（endsWith）整体移除，收紧为规范化 URI 精确相等（双向 `new File(x).toURI().normalize()`），或改用 BundleContext 按 location 的官方精确查找
+
+### bug 因果重构：19:04 的 JNDI 失败是 bug A 的下游；bug B 独立存在
+- 19:04:11 部署 EJB 应用失败（DefaultManagedExecutorService JNDI）——当时 concurro **根本没装**（delta=0 所致），不是「装了没重绑」
+- 修好 A 后（delta=3 → installAndStart 激活 concurro → habitat 补 ConcurrentRuntime），物理名 `concurrent/__defaultManagedExecutorService` 的绑定仍缺——绑定是**启动期资源部署的一次性动作**，运行时装配不会自动补 → bug B（装配后触发资源重部署/重绑）依然成立，只是被 A 遮住了
+- DefaultManagedExecutorService 实现为 NamedNamingObjectProxy（appserver/concurrent/concurrent-impl/.../deployer/DefaultManagedExecutorService.java:58），handle() 动态 lookup 物理名——proxy 在（descriptor 补装），缺的是物理绑定
+
+### 11-26 两次启动的 rest-service 解析失败（新事实，独立事件）
+- server.log 15320 段（Felix resolver 诊断）：ejb-client [160] ACTIVE 仅 export com.sun.ejb；**com.sun.ejb.codegen 由 ejb-container export 而 ejb-container 不在** → rest-service [137]、weld-integration [219]、jersey-gf-ejb [230] 全部 INSTALLED 无法解析 → 管理面瘫
+- rest-service 对 com.sun.ejb.codegen 是**必须**导入（resolver 报 missing requirement 非可选）→ admin-rest 特性在「无 cdi」组合下不完整。依赖边 admin-rest→ejb-lite 的决策**推迟到该场景复现后**（纪律：新边必须先过部署验证）
+- 该次启动的声明回显未定位（boot-p35-start.log 仅 83 字节 launcher 提示；FeatureResolver 回显走 bootstrap stdout 不进 server.log）——复现时先抓 boot stdout
+
+### bug C（JPA XSD）——本会话无进展（无法执行 java）
+- XsdRepro.java 有缺陷：case2（FSP on + -DaccessExternalSchema=all）实际未设系统属性（main 直接调 one()）——重跑时以**独立 JVM -D** 传入，且需并测 `javax.xml.accessExternalSchema` / `jakarta.xml.accessExternalSchema` 两个前缀（JDK 21 读哪个未验证）
+
+### 验证实验序列（待可执行 java/服务器的会话）
+1. **bug A 取证（离线，先跑）**：`work/probe3/com/sun/enterprise/glassfish/bootstrap/osgi/Probe3.java`（2026-12-07 备好）——javac 用本地仓库 bootstrap jar 编译（FeatureResolver 同包），对 m1-census 域跑新旧两版匹配判定；期望：auto.install 230、16 jar 中旧版误判 3 个（concurro/jakartaee-kernel/stats77）并输出误中样本。**0 分歧则 bug A 机制另有其因，重新归因**
+2. **bug A 修复已写入工作区（未提交）**：FeatureProvisioner.findInstalled 收紧为双向 URI 规范化精确相等（2026-12-07；模糊 endsWith 删除；漏判已装良性——installBundle 同 location 幂等）。回归：构建 kernel → 部署补丁 → 清 cache 三特性域启动 → `payara-add-feature ejb-lite` → 期望 delta=3 且安装激活成功 → 部署 ejb-hello.war 验证 EJB 调用通（此时 bug B 显形：JNDI 仍缺——确认 B）
+3. **bug B 集成点调查 ✅（2026-12-07 离线完成，结论如下）**
+4. **bug B 实验**：kernel 侧广播已接入工作区（未提交，2026-12-07）——FeatureProvisioner 装配成功后同步发送 `payara_feature_provisioned` 事件（EventTypes.create 按名契约，hook=特性闭包 Set；监听者 `EventTypes.create(同名, Set.class)` 匹配）。剩资源侧监听者：按路径 A（重触发 ConfigBeanInstaller）/ B（事务补建+直调 deployResources）实现，做运行时装配 → 部署 EJB 应用 → DefaultManagedExecutorService lookup 成功；关键验证点=parseAndSetConfigBean 幂等性与 domain.xml 写回形态
+5. **bug C 矩阵（离线）**：`work/XsdRepro2.java`（2026-12-07 备好，修正原版 case2 未设属性的缺陷）四 case 独立 JVM——case1 FSP 无属性（期望 FAIL）/ case2a javax...=all / case2b jakarta...=all / case4 无 FSP（期望 OK）；出结论后到裁剪域验证 -D 方案，并对照全量域为何不需要
+
+## bug B 集成点调查结论（2026-12-07）
+
+### 绑定链路（启动期）
+- 入口：`ResourceManager`（nucleus/resources，`@Service(name="ResourceManager")`，Init+1 runlevel）.postConstruct → `deployResources(ordered)` → **BindableResource 分支** → `resourcesBinder.deployResource(resourceInfo, resource)`（ResourceManager.java:166-196；127-133）。ApplicationLoaderService:369 / ApplicationLifecycle:225 以 `getAllServices(createNameFilter("ResourceManager"))` 名字过滤触发——kernel 不 import 资源类型（依赖方向范本）
+- 物理绑定：`ManagedExecutorServiceDeployer.deployResource`（concurrent-impl）config bean → ManagedExecutorServiceConfig → JNDI Reference（ConcurrentObjectFactory）→ bind；ConcurrentRuntime 在 lookup 时经 ObjectFactory 懒实例化——**绑定 Reference 后无需额外触发 runtime**
+- MES config 是 BindableResource（ManagedExecutorService.java:75 extends Resource, BindableResource）
+
+### Dom 丢弃事实（方案的前提约束）
+- `ConfigParser.handleElement`（hk2-config:172-200）：model 查不到 → **跳过丢弃**（return null，"Ignoring unrecognized element"）。concurro 缺失时启动，`<managed-executor-service>` 在 Dom 里**不存在**，装配后不自动回填
+- 失效路径：① ADD/CHANGE 事件不可用（handleAddEvent 对 BindableResource 显式忽略——ResourceManager.java:436-437「handled during resource-ref creation」）② `deployResources(全部)` 拿不到被丢弃的 bean
+- 影响 = 「model 后到」通病，仅 payara-add-feature 路径有（启动期声明路径：bundle 先激活、habitat 先建、ConfigParser 后跑，model 已在，元素不丢）
+
+### 可行路径（实验定取舍，先 A 后 B）
+- **A. modularity 机制**：MES 带 `@CustomConfiguration(baseConfigurationFileName="managed-executor-service-conf.xml")`（MES.java:72）→ `ConfigBeanInstaller.applyConfigIfNeeded`（config-api:101-115）可把默认片段 `parseAndSetConfigBean` 进 Dom。启动期该 @Service 随 bundle 缺席；运行时装配后 descriptor 补进 habitat，**重新触发全部 ConfigBeanInstaller 即可**。待实验：parseAndSetConfigBean 对已存在元素的幂等性、写回 domain.xml 形态
+- **B. 手工补建**（参照 create-managed-executor-service 命令实现）：`ConfigSupport.apply` 事务 createChild+add 缺失 bean（@Attribute defaultValue 自带默认值）→ 拿实例**直调 `ResourceManager.deployResources(newBean)`**（public 方法；BindableResource 分支完成绑定）→ 完成后按需触发 ConfigBeanInstaller 补装其余元素。待实验：事务 add 写回 domain.xml 的形态（回归红线：不能无意义重写域文件）
+- kernel 依赖方向：kernel pom **不依赖** nucleus/resources（已验证）→ FeatureProvisioner 不得 import 资源类型 → 用 @Contract 监听接口广播装配完成事件（模式参照 `ResourceManagerLifecycleListener`，nucleus/resources:49），实现放资源侧；监听者再 habitat.getService 拿 ResourceManager
+
+### 遗留未读
+- CreateManagedExecutorService 命令的绑定调用（B 方案的现成参照，实现时读）
+- ResourcesBinder.deployResource 的内部（ref 生命周期/重复绑定行为）

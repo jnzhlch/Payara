@@ -6,7 +6,7 @@
 语义命名映射 SEMANTIC 把 packager id 改成用户可见的特性名;
  Deps 定义已验证的特性依赖边。
 """
-import os, re
+import os, re, sys
 
 SEMANTIC = {
     'glassfish-web': 'web',
