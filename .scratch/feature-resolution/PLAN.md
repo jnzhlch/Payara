@@ -172,6 +172,7 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - XsdRepro.java 有缺陷：case2（FSP on + -DaccessExternalSchema=all）实际未设系统属性（main 直接调 one()）——重跑时以**独立 JVM -D** 传入，且需并测 `javax.xml.accessExternalSchema` / `jakarta.xml.accessExternalSchema` 两个前缀（JDK 21 读哪个未验证）
 
 ### 验证实验序列（待可执行 java/服务器的会话）
+> 一键脚本：`bin/verify-regression.sh [label]`（2026-12-08 固化：部署补丁 kernel.jar → 三特性+清 cache → 启动 → add-feature 期望增量=3 → 部署 ejb-hello.war 期望 EJB-OK → 核对 domain.xml 未重写 → 切片报告 → 停域；现场保留含备份）。probe3 取证命令见 work/probe3 头注释（覆盖声明 admin-rest,jpa,web 复现现场）。
 1. **bug A 取证（离线，先跑）**：`work/probe3/com/sun/enterprise/glassfish/bootstrap/osgi/Probe3.java`（2026-12-07 备好）——javac 用本地仓库 bootstrap jar 编译（FeatureResolver 同包），对 m1-census 域跑新旧两版匹配判定；期望：auto.install 230、16 jar 中旧版误判 3 个（concurro/jakartaee-kernel/stats77）并输出误中样本。**0 分歧则 bug A 机制另有其因，重新归因**
 2. **bug A 修复已写入工作区（未提交）**：FeatureProvisioner.findInstalled 收紧为双向 URI 规范化精确相等（2026-12-07；模糊 endsWith 删除；漏判已装良性——installBundle 同 location 幂等）。回归：构建 kernel → 部署补丁 → 清 cache 三特性域启动 → `payara-add-feature ejb-lite` → 期望 delta=3 且安装激活成功 → 部署 ejb-hello.war 验证 EJB 调用通（此时 bug B 显形：JNDI 仍缺——确认 B）
 3. **bug B 集成点调查 ✅（2026-12-07 离线完成，结论如下）**

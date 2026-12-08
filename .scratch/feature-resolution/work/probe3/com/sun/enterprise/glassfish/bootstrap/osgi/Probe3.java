@@ -18,7 +18,10 @@ import java.util.Properties;
  *   javac -cp [本地仓库 nucleus/core/bootstrap jar] -d . Probe3.java
  *   java -cp .;[同上] com.sun.enterprise.glassfish.bootstrap.osgi.Probe3
  *     [install级osgi.properties] [域级osgi.properties,可不存在]
- *     [installRoot] [instanceRoot] [特性清单.properties]
+ *     [installRoot] [instanceRoot] [特性清单.properties] [覆盖声明,逗号分隔,可省]
+ *
+ * 覆盖声明参数用于复现历史现场（如 bug A 现场的 admin-rest,jpa,web 三特性——
+ * 域配置现状可能是实验后写回的五特性, 直接跑会失真）。
  *
  * 预期（m1-census 域, 声明 admin-rest+jpa+web）：
  *   auto.install 230 个；ejb-lite 16 jar 中 13 判已装、3 判未装；
@@ -37,6 +40,21 @@ public class Probe3 {
                 new File(a[2]).toURI().toString());
         props.setProperty(com.sun.enterprise.glassfish.bootstrap.Constants.INSTANCE_ROOT_URI_PROP_NAME,
                 new File(a[3]).toURI().toString());
+        if (a.length > 5) {
+            // 复现历史现场: 清掉现有声明, 注入指定的特性集
+            for (String k : props.stringPropertyNames()) {
+                if (k.startsWith("payara.feature.")) {
+                    props.remove(k);
+                }
+            }
+            for (String f : a[5].split(",")) {
+                f = f.trim();
+                if (!f.isEmpty()) {
+                    props.setProperty("payara.feature." + f, "true");
+                }
+            }
+            System.out.println("声明覆盖: " + a[5]);
+        }
         FeatureResolver.applyTo(props);
 
         String installList = props.getProperty(com.sun.enterprise.glassfish.bootstrap.osgi.Constants.AUTO_INSTALL_PROP);
