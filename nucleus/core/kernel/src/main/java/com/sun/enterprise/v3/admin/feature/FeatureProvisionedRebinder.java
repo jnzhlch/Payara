@@ -12,18 +12,19 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.glassfish.api.StartupRunLevel;
 import org.glassfish.api.event.EventListener;
 import org.glassfish.api.event.EventTypes;
 import org.glassfish.api.event.Events;
+import org.glassfish.hk2.api.PostConstruct;
+import org.glassfish.hk2.api.PreDestroy;
+import org.glassfish.hk2.api.ServiceLocator;
+import org.glassfish.hk2.runlevel.RunLevel;
 import org.jvnet.hk2.annotations.Service;
-import org.jvnet.hk2.api.PostConstruct;
-import org.jvnet.hk2.api.PreDestroy;
-import org.jvnet.hk2.api.ServiceLocator;
 
 import com.sun.enterprise.config.modularity.ConfigBeanInstaller;
 
 import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 
 /**
  * 运行时装配后的 config bean 补装 (bug B 收尾集成点, 见 PLAN.md 2026-12-07 调查结论)。
@@ -44,8 +45,8 @@ import jakarta.inject.Singleton;
  * <p>对已实例化的 installer 手动重跑 postConstruct 是幂等的；对装配后新进 habitat 的
  * installer, getAllServices 实例化时已跑过一次, 再调一次由幂等性兜底。
  */
-@Singleton
 @Service
+@RunLevel(value = StartupRunLevel.VAL, mode = RunLevel.RUNLEVEL_MODE_NON_VALIDATING)
 public class FeatureProvisionedRebinder implements EventListener, PostConstruct, PreDestroy {
 
     private static final Logger logger = Logger.getLogger(FeatureProvisionedRebinder.class.getPackage().getName());

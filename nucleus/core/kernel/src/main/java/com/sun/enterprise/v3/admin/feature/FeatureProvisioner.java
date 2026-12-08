@@ -119,8 +119,11 @@ public class FeatureProvisioner {
         }
         preFlight(ctx, installDir, existing, delta);
 
-        if (!dryRun && !delta.isEmpty()) {
-            installAndStart(ctx, delta);
+        if (!dryRun) {
+            if (!delta.isEmpty()) {
+                installAndStart(ctx, delta);
+            }
+            // 幂等场景(delta=0)同样广播 — Rebinder 补绑（config bean 后到场景）恰是 delta=0 所需
             notifyProvisioned(closureFeatures);
         }
         return new Result(dryRun ? emptyList() : delta, jars.size(), dryRun);

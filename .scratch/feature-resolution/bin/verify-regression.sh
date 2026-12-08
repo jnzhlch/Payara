@@ -62,9 +62,9 @@ wait_http_down() {  # 停机探测统一 127.0.0.1（残留 JVM 锁 osgi-cache �
 }
 md5() { md5sum "$1" 2>/dev/null | cut -d' ' -f1; }
 kill_stale() {  # 残留 JVM 按域目录名匹配（M1 教训: 僵死进程锁 osgi-cache 造成「裁剪无效」假象）
-  jps -m 2>/dev/null | grep -F "/domains/$DOMAIN" | awk '{print $1}' | while read -r pid; do
+  { jps -m 2>/dev/null | grep -F "/domains/$DOMAIN" | awk '{print $1}'; } | while read -r pid; do
     echo "kill 残留 JVM: $pid"; taskkill //F //PID "$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
-  done
+  done || true   # pipefail 下无匹配(grep=1)也是常态, 兜底
 }
 
 [ -d "$RUN/install" ] || die "run 不存在: $RUN（先 bench.sh setup）"
@@ -78,17 +78,17 @@ LOG="$DOMDIR/$DOMAIN/logs/server.log"
 [ -f "$OSGIPROPS" ] || die "域级 osgi.properties 不存在: $OSGIPROPS"
 
 echo "== 1/7 部署补丁 kernel.jar =="
-cp "$(gf_bin "$RUN")/../modules/kernel.jar" "$DOMDIR/kernel.jar.bak" || die "备份原 kernel.jar 失败"
+[ -f "$DOMDIR/kernel.jar.bak" ] || cp "$(gf_bin "$RUN")/../modules/kernel.jar" "$DOMDIR/kernel.jar.bak" || die "备份原 kernel.jar 失败"
 cp "$KERNEL_JAR" "$(gf_bin "$RUN")/../modules/kernel.jar" || die "部署 kernel.jar 失败"
 
 echo "== 2/7 重置三特性声明 + 清 Felix cache =="
-cp "$OSGIPROPS" "$DOMCFG/osgi.properties.bak"
+kill_stale   # 必须在 rm cache 之前 — 残留 JVM 锁 bundle.jar 会导致 Device or resource busy
+[ -f "$DOMCFG/osgi.properties.bak" ] || cp "$OSGIPROPS" "$DOMCFG/osgi.properties.bak"
 grep -v "^payara\.feature\." "$OSGIPROPS" > "$OSGIPROPS.tmp"
 printf 'payara.feature.admin-rest=true\npayara.feature.jpa=true\npayara.feature.web=true\n' >> "$OSGIPROPS.tmp"
 mv "$OSGIPROPS.tmp" "$OSGIPROPS"
 rm -rf "$DOMDIR/$DOMAIN/osgi-cache"
 find "$DOMDIR/$DOMAIN/autodeploy" -name "*.war" -delete 2>/dev/null || true
-kill_stale
 
 echo "== 3/7 domain.xml 基线 + 启动 =="
 md5 "$DOMDIR/$DOMAIN/config/domain.xml" > /tmp/verify-dxml-before.txt
@@ -138,5 +138,5 @@ grep -a "Rebinder\|config bean\|补装\|安装器" "$SLICE" | head -5 || echo " 
 
 echo "== 停域 =="
 asadmin "$RUN" stop-domain --host 127.0.0.1 --domaindir "$DOMDIR" "$DOMAIN" > /dev/null 2>&1 || true
-wait_http_down "http://127.0.0.1:4848" 60 || echo "  （停机探测超时, 检查残留 JVM）"
+wait_http_down "http://127.0.0.1:4848" 60 || { echo "  （停机探测超时, kill 残留 JVM）"; kill_stale; }
 echo "== 完成: 现场保留（声明/kernel.jar 备份在 $DOMCFG/osgi.properties.bak 与 $DOMDIR/kernel.jar.bak）=="

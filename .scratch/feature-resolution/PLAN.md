@@ -158,9 +158,12 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - **findInstalled 精确匹配修复（`97bbb45213`）保留**：模糊 endsWith 仍是隐患（防御未来清单漂移），但非 bug 修复
 - **bug B 随之纯化**：concurro + concurrent-connector 都在 230 bundle 内、已激活——DefaultManagedExecutorService 物理绑定缺失是**纯绑定链路问题**（不再有「bundle 没装」解释）：候选=ConfigBeanInstaller 片段安装时序 vs ResourceManager listener 注册（ADD 事件早于注册→丢失）、deployResources 兜底遍历时 bean 未在 Dom、或全量域同链路为何正常——需服务器运行证据
 
-### bug 因果重构（2026-12-08 二次修订）
-- ~~19:04 的 JNDI 失败是 bug A 的下游~~ **已推翻**：16 jar 全真已装（bug A 翻案），concurro 经内核闭包在 18:19 启动就装+激活——**JNDI 绑定缺失在「一切已装」的启动期就存在**，与 payara-add-feature 无关，也与运行时装配无关
-- 11-25 19:04 payara-add-feature ejb-lite 的 delta=0 是正确幂等行为；**bug B 需要在「启动期（非装配后）」的语境重新调查**：三特性域正常启动后直接部署 EJB 应用即应复现（无需先 add-feature）
+### bug B 最终定性（2026-12-08，全量对照实验）：**基线通用问题，移出特性化范围**
+- 三特性域复现：启动期直接部署 ejb-hello.war → WeldDeployer.load → `NameNotFoundException: java:comp/DefaultManagedExecutorService [Root: Got null ComponentInvocation]`（GlassfishNamingManagerImpl.getComponentId:876——lookup 在**组件上下文获取**即失败，物理名未及查询）
+- **全量对照**（`bin/full-profile-control.sh`：无声明=344 bundle 全量域）→ **同样失败、同样异常** → bug B **非特性化裁剪引入**——payara-web.zip 构建于分支创建前的 39eb263f89（上游 main），**基线即有**
+- 定性修订链：~~装配后需重绑~~ → ~~启动期绑定缺失（bug A 下游）~~ → **基线通用问题**（weld 6.0.4 部署线程 lookup java:comp 命名空间缺 ComponentInvocation）——超出特性化启动优化范围，独立立项调查（线索：weld-integration 对 @EJB/ManagedExecutorService 的部署期处理、GlassFish ComponentInvocation 注入路径、上游 main 是否同样复现）
+- 特性化范围内已完成的资产保留：Rebinder（config bean 后到补装机制，对真正的运行时装配场景有效）+ 广播条件修正（delta=0 幂等场景同样广播——`notifyProvisioned` 移出 isEmpty 分支）
+- **Rebinder 链路验证 ✅（2026-12-08 verify-run6）**：`特性装配后置处理: 重触发 config bean 安装器 1 个 (特性闭包 [ejb-lite])`——广播→监听→补装端到端工作。实现修正三处：HK2 API 包名（org.jvnet.hk2.api→org.glassfish.hk2.api）、@RunLevel(StartupRunLevel.VAL) 启动期实例化（lazy 服务没人实例化导致 events.register 从未执行；RunLevel 是 scope，与 @Singleton 冲突，去 @Singleton）、事件按名契约（EventTypes.create 同名复用）。EJB 调用在 Rebinder 补装后仍失败=预期（基线通用问题非绑定缺失，见上）
 
 ### 11-26 两次启动的 rest-service 解析失败（新事实，独立事件）
 - server.log 15320 段（Felix resolver 诊断）：ejb-client [160] ACTIVE 仅 export com.sun.ejb；**com.sun.ejb.codegen 由 ejb-container export 而 ejb-container 不在** → rest-service [137]、weld-integration [219]、jersey-gf-ejb [230] 全部 INSTALLED 无法解析 → 管理面瘫
