@@ -65,13 +65,17 @@ public class ResourceManagerFactory {
 
     public ResourceDeployer getResourceDeployer(Object resource){
         ServiceHandle<?> deployerHandle = null;
+        int handlesCount = 0;
+        java.util.List<String> impsSeen = new java.util.ArrayList<>();
         for (ServiceHandle<?> handle : locator.getAllServiceHandles(ResourceDeployerInfo.class)) {
             ActiveDescriptor<?> desc = handle.getActiveDescriptor();
             if (desc == null) continue;
-            
+            handlesCount++;
+
             List<String> resourceImpls = desc.getMetadata().get(METADATA_KEY);
             if (resourceImpls == null || resourceImpls.isEmpty()) continue;
             String resourceImpl = resourceImpls.get(0);
+            impsSeen.add(resourceImpl);
             
             if(Proxy.isProxyClass(resource.getClass())){
                 for(Class<?> clz : resource.getClass().getInterfaces()){
@@ -111,7 +115,15 @@ public class ResourceManagerFactory {
                 return (ResourceDeployer) deployer;
             }
         }
-        
+
+        // bug B 第二层诊断（基线 weld 部署 NPE, PLAN.md 2026-12-08）:
+        // 匹配失败时打印 resource 形态与全部候选 handle 的 metadata, 定位 deployer 缺配原因
+        java.util.logging.Logger.getLogger(ResourceManagerFactory.class.getName()).warning(
+                "ResourceDeployer 未匹配: resource=" + resource.getClass().getName()
+                + " proxy=" + Proxy.isProxyClass(resource.getClass())
+                + " interfaces=" + java.util.Arrays.toString(resource.getClass().getInterfaces())
+                + " candidateHandles=" + handlesCount
+                + " impls=" + java.util.Arrays.toString(impsSeen.toArray()));
         return null;
     }
 
