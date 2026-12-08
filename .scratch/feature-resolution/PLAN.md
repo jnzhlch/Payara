@@ -168,8 +168,11 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - rest-service 对 com.sun.ejb.codegen 是**必须**导入（resolver 报 missing requirement 非可选）→ admin-rest 特性在「无 cdi」组合下不完整。依赖边 admin-rest→ejb-lite 的决策**推迟到该场景复现后**（纪律：新边必须先过部署验证）
 - 该次启动的声明回显未定位（boot-p35-start.log 仅 83 字节 launcher 提示；FeatureResolver 回显走 bootstrap stdout 不进 server.log）——复现时先抓 boot stdout
 
-### bug C（JPA XSD）——本会话无进展（无法执行 java）
-- XsdRepro.java 有缺陷：case2（FSP on + -DaccessExternalSchema=all）实际未设系统属性（main 直接调 one()）——重跑时以**独立 JVM -D** 传入，且需并测 `javax.xml.accessExternalSchema` / `jakarta.xml.accessExternalSchema` 两个前缀（JDK 21 读哪个未验证）
+### bug C（JPA XSD）——调查方向改写（2026-12-08）
+- **关键新事实**：`-Djavax.xml.accessExternalSchema=all` 是 **create-domain 出厂自带**（base-factory/base-tuned/bench 三域 domain.xml 均有，非手工添加）→ 11-25 的 cvc-elt.1.a 发生在 **-D 在位**的环境 → **「补 -D」不是修复方向**
+- 推论链：非 OSGi 下 JDK 内置 Xerces 读 javax 前缀系统属性（XsdRepro2 case2a 预期 PASS）→ 服务器同样的 -D 却失败 → **服务器里 EclipseLink 的 SAXParserFactory 不是 JDK 内置实现**（OSGi TCCL/ServiceLoader 路径拿到别的实现，不读 javax 系统属性）——与 Bean Validation TCCL 问题（hk2-config WriteableView 显式解析修复）完全同构
+- 调查方向（下个可执行会话）：① XsdRepro2 四 case 确认 case2a PASS（反证基线）② 服务器内 dump EclipseLink 实际 SAXParserFactory 实现类与其 classloader ③ EclipseLink XMLEntityResolver 载入本地 persistence XSD 的 classloader 链路（jar 内 xsd/ 目录）④ 修复候选：显式解析（照 WriteableView 模式）或强制 JDK 内置实现
+- XsdRepro2 备好（work/XsdRepro2.java，修正原版 case2 未设属性的缺陷）四 case 独立 JVM——case1 FSP 无属性（期望 FAIL）/ case2a javax...=all（**预期 PASS，反证基线**）/ case2b jakarta...=all / case4 无 FSP（期望 OK）
 
 ### 验证实验序列（待可执行 java/服务器的会话）
 > 一键脚本：`bin/verify-regression.sh [label]`（2026-12-08 固化：部署补丁 kernel.jar → 三特性+清 cache → 启动 → add-feature 期望增量=3 → 部署 ejb-hello.war 期望 EJB-OK → 核对 domain.xml 未重写 → 切片报告 → 停域；现场保留含备份）。probe3 取证命令见 work/probe3 头注释（覆盖声明 admin-rest,jpa,web 复现现场）。
@@ -177,7 +180,7 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 2. **bug A 修复已写入工作区（未提交）**：FeatureProvisioner.findInstalled 收紧为双向 URI 规范化精确相等（2026-12-07；模糊 endsWith 删除；漏判已装良性——installBundle 同 location 幂等）。回归：构建 kernel → 部署补丁 → 清 cache 三特性域启动 → `payara-add-feature ejb-lite` → 期望 delta=3 且安装激活成功 → 部署 ejb-hello.war 验证 EJB 调用通（此时 bug B 显形：JNDI 仍缺——确认 B）
 3. **bug B 集成点调查 ✅（2026-12-07 离线完成，结论如下）**
 4. **bug B 监听者已实现（2026-12-07，未验证）**：`FeatureProvisionedRebinder`（kernel，与 FeatureProvisioner 同包；kernel pom 已依赖 config-api 故可 import ConfigBeanInstaller）。收到装配事件后 getAllServices(ConfigBeanInstaller) 逐个重跑 postConstruct——**方案 A（modularity 补装）**，代码级验证已过：managed-executor-service-conf.xml 是 bean+resource-ref 成对片段且 replace-if-exist=false（幂等，setConfigBean 按名查已存在直接返回）、parseAndSetConfigBean 的 ignorePersisting **不写 domain.xml**（回归红线天然满足）、新装 resource-ref 的 ADD 事件经 ResourceManager.handleAddEvent ResourceRef 分支自动 JNDI 绑定、片段顺序保证 bean 先于 ref。待实验验证：干净域启动三特性 → payara-add-feature ejb-lite（修复后 delta=3，装配触发 Rebinder）→ 部署 ejb-hello.war → DefaultManagedExecutorService lookup 成功；并查 server.log 确认补装与绑定日志、domain.xml 未被重写
-5. **bug C 矩阵（离线）**：`work/XsdRepro2.java`（2026-12-07 备好，修正原版 case2 未设属性的缺陷）四 case 独立 JVM——case1 FSP 无属性（期望 FAIL）/ case2a javax...=all / case2b jakarta...=all / case4 无 FSP（期望 OK）；出结论后到裁剪域验证 -D 方案，并对照全量域为何不需要
+5. **bug C 矩阵（离线）**：`work/XsdRepro2.java` 四 case 独立 JVM——case1 FSP 无属性（期望 FAIL）/ case2a javax...=all（**预期 PASS = 反证基线**）/ case2b jakarta...=all / case4 无 FSP（期望 OK）；见上方「bug C 调查方向改写」——裁剪域与全量域**均**出厂自带 javax -D，差异不在 -D 而在 OSGi 下的 JAXP 实现来源
 
 ## bug B 集成点调查结论（2026-12-07）
 
