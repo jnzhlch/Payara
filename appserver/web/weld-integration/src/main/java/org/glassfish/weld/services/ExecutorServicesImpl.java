@@ -79,7 +79,11 @@ public class ExecutorServicesImpl extends AbstractExecutorServices implements Ex
 
     public ExecutorServicesImpl() throws NamingException {
         InitialContext ctx = new InitialContext();
-        executor = (ManagedExecutorService) ctx.lookup(DEFAULT_MANAGED_EXECUTOR_SERVICE);
+        // 物理名 lookup（server 命名空间）: Weld 部署线程无 ComponentInvocation，
+        // java:comp 组件命名空间的 lookup 会因 GlassfishNamingManagerImpl.getComponentId
+        // 返回 null 而抛 NameNotFoundException（基线 bug，全量域同样复现）。
+        // 物理绑定由启动期资源部署完成，无组件上下文依赖；config 下方同样按物理名取。
+        executor = (ManagedExecutorService) ctx.lookup(DEFAULT_MANAGED_EXECUTOR_SERVICE_PHYS);
         taskExecutor = new ContextualTaskExecutor();
         timerExecutor = new ContextualTimerExecutor();
         this.config = getManagedExecutorServiceConfig(DEFAULT_MANAGED_EXECUTOR_SERVICE_PHYS);

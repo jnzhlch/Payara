@@ -170,7 +170,17 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - rest-service 对 com.sun.ejb.codegen 是**必须**导入（resolver 报 missing requirement 非可选）→ admin-rest 特性在「无 cdi」组合下不完整。依赖边 admin-rest→ejb-lite 的决策**推迟到该场景复现后**（纪律：新边必须先过部署验证）
 - 该次启动的声明回显未定位（boot-p35-start.log 仅 83 字节 launcher 提示；FeatureResolver 回显走 bootstrap stdout 不进 server.log）——复现时先抓 boot stdout
 
-### bug C（JPA XSD）——调查方向改写（2026-12-08）
+### bug C（JPA XSD）——矩阵完成（2026-12-08，`bin/xsd-matrix.sh`）
+| case | 配置 | 结果 |
+|---|---|---|
+| case1 | FSP on, 无属性 | FAILED（`https 访问不允许`读 persistence_3_0.xsd——复刻基线）|
+| case2a | FSP + **javax**...=all | **PARSE OK**（JDK 21 内置 Xerces 读 **javax** 前缀）|
+| case2b | FSP + jakarta...=all | FAILED（jakarta 前缀无效）|
+| case4 | 无 FSP | PARSE OK |
+- 反证基线成立：非 OSGi 下 `-Djavax...=all` 有效 → 服务器同 -D 失败 → **EclipseLink 的 XSD 加载不走「外部 URL + accessExternal」路径**
+- **新主假设（2026-12-08 晚）**：EclipseLink jar 内有本地 XSD 全集（persistence_1_0~3_2、orm 全系，`ListZipEntries` 实证）——若其本地 XSD 资源加载走 TCCL（OSGi 下 TCCL≠bundle loader）→ 资源找不到 → cvc-elt.1.a（校验器无声明可依）——**与「-D 在位仍失败」完全兼容**（与 accessExternal 无关）
+- 下一步：诊断 war（`work/xml-diag.war`、`bin/diag-war.sh` 已备）dump 服务器内 SAXParserFactory 实现类与 classloader；及查 PersistenceUnitProcessor 的 XSD 资源加载 classloader 链路（class 已定位：`org.eclipse.persistence.internal.jpa.deployment.PersistenceUnitProcessor` + parser 包五类，源码需 sources jar 或反编译）
+- 顺带证据：三特性域部署**纯 servlet war（xml-diag.war，无 weld/EJB）完全成功**（432ms）——裁剪域 web 链路本身健康，bug B 失败特定于 weld+@EJB 应用
 - **关键新事实**：`-Djavax.xml.accessExternalSchema=all` 是 **create-domain 出厂自带**（base-factory/base-tuned/bench 三域 domain.xml 均有，非手工添加）→ 11-25 的 cvc-elt.1.a 发生在 **-D 在位**的环境 → **「补 -D」不是修复方向**
 - 推论链：非 OSGi 下 JDK 内置 Xerces 读 javax 前缀系统属性（XsdRepro2 case2a 预期 PASS）→ 服务器同样的 -D 却失败 → **服务器里 EclipseLink 的 SAXParserFactory 不是 JDK 内置实现**（OSGi TCCL/ServiceLoader 路径拿到别的实现，不读 javax 系统属性）——与 Bean Validation TCCL 问题（hk2-config WriteableView 显式解析修复）完全同构
 - 调查方向（下个可执行会话）：① XsdRepro2 四 case 确认 case2a PASS（反证基线）② 服务器内 dump EclipseLink 实际 SAXParserFactory 实现类与其 classloader ③ EclipseLink XMLEntityResolver 载入本地 persistence XSD 的 classloader 链路（jar 内 xsd/ 目录）④ 修复候选：显式解析（照 WriteableView 模式）或强制 JDK 内置实现
