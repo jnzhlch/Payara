@@ -151,17 +151,16 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 
 ## 遗留 bug 考证（2026-12-07，只读证据还原；本会话无法执行 java/服务器，验证序列见文末）
 
-### bug A（delta 误报 0）现场还原——误报实锤，机制待复现
-- 11-25 18:19:48 启动（boot-p33.log 行 95）：声明 [admin-rest, jpa, web] → 闭包 [admin-rest, cdi, jersey, jpa, web] → **230 bundle，不含 ejb-lite**（测试域 jpa.properties 已是带 jca 边的新版，jca 9 jar 亦无 concurro）
-- 19:04:04 `payara-add-feature ejb-lite`：目标 16、**增量 0 → installAndStart 从未执行**
-- 16 jar 对照 230 bundle 实际交集：**13 个真已装**（ejb-client/ejb-container/gf-ejb-connector/ejb-internal-api/exousia/rmic/security-ee/libpam4j/orb-connector/orb-enabler/deployment-javaee-core 经 cdi wiring 36 jar；glassfish-ee-api 经 jca），**3 个未装：concurro.jar、jakartaee-kernel.jar、stats77.jar**——delta 应=3，findInstalled 对这 3 个误判「已装」
-- 上次会话「findInstalled 二段匹配误判」方向成立；但 endsWith 误匹配的具体样本未闭合（形态/大小写差异按代码逻辑应导致漏判而非误判）。**修复前必须先复现取证**（Karpathy 纪律）：干净 cache 启动三特性域 → `payara-add-feature ejb-lite --dryrun`（若命令支持）→ 打印 16 jar 逐个 findInstalled 判定 + 运行框架真实 location 形态
-- 修复方向（取证后定）：二段模糊匹配（endsWith）整体移除，收紧为规范化 URI 精确相等（双向 `new File(x).toURI().normalize()`），或改用 BundleContext 按 location 的官方精确查找
+### bug A 翻案（2026-12-08，probe3 取证完成）：**bug A 不存在，「增量=0」完全正确**
+- probe3 复现现场（三特性声明 + 影子目录屏蔽 featureManager 通道）→ 闭包=[admin-rest,cdi,jca,jersey,jpa,web]，239 bundle（含 jca 边 9 jar，现场闭包 230 差在此——11-25 之后 jpa→jca 边才加），**16/16 jar 全部真已装**：
+  - 13 经 cdi/jca 特性闭包；**concurro.jar、jakartaee-kernel.jar 经内核闭包**（测试域 glassfish.jar 11-25 08:39 内嵌 kernel-bundles.txt 已含二者，135 jar）；**stats77.jar 经 web 特性清单**（install 级 web.properties 含 stats77）
+- 11-25 19:04 findInstalled 判「已装」**全部正确**——上次会话「二段匹配误判 3 jar」的诊断被推翻（建立在「未装」错误假设上）
+- **findInstalled 精确匹配修复（`97bbb45213`）保留**：模糊 endsWith 仍是隐患（防御未来清单漂移），但非 bug 修复
+- **bug B 随之纯化**：concurro + concurrent-connector 都在 230 bundle 内、已激活——DefaultManagedExecutorService 物理绑定缺失是**纯绑定链路问题**（不再有「bundle 没装」解释）：候选=ConfigBeanInstaller 片段安装时序 vs ResourceManager listener 注册（ADD 事件早于注册→丢失）、deployResources 兜底遍历时 bean 未在 Dom、或全量域同链路为何正常——需服务器运行证据
 
-### bug 因果重构：19:04 的 JNDI 失败是 bug A 的下游；bug B 独立存在
-- 19:04:11 部署 EJB 应用失败（DefaultManagedExecutorService JNDI）——当时 concurro **根本没装**（delta=0 所致），不是「装了没重绑」
-- 修好 A 后（delta=3 → installAndStart 激活 concurro → habitat 补 ConcurrentRuntime），物理名 `concurrent/__defaultManagedExecutorService` 的绑定仍缺——绑定是**启动期资源部署的一次性动作**，运行时装配不会自动补 → bug B（装配后触发资源重部署/重绑）依然成立，只是被 A 遮住了
-- DefaultManagedExecutorService 实现为 NamedNamingObjectProxy（appserver/concurrent/concurrent-impl/.../deployer/DefaultManagedExecutorService.java:58），handle() 动态 lookup 物理名——proxy 在（descriptor 补装），缺的是物理绑定
+### bug 因果重构（2026-12-08 二次修订）
+- ~~19:04 的 JNDI 失败是 bug A 的下游~~ **已推翻**：16 jar 全真已装（bug A 翻案），concurro 经内核闭包在 18:19 启动就装+激活——**JNDI 绑定缺失在「一切已装」的启动期就存在**，与 payara-add-feature 无关，也与运行时装配无关
+- 11-25 19:04 payara-add-feature ejb-lite 的 delta=0 是正确幂等行为；**bug B 需要在「启动期（非装配后）」的语境重新调查**：三特性域正常启动后直接部署 EJB 应用即应复现（无需先 add-feature）
 
 ### 11-26 两次启动的 rest-service 解析失败（新事实，独立事件）
 - server.log 15320 段（Felix resolver 诊断）：ejb-client [160] ACTIVE 仅 export com.sun.ejb；**com.sun.ejb.codegen 由 ejb-container export 而 ejb-container 不在** → rest-service [137]、weld-integration [219]、jersey-gf-ejb [230] 全部 INSTALLED 无法解析 → 管理面瘫

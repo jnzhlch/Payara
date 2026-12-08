@@ -41,19 +41,40 @@ public class Probe3 {
         props.setProperty(com.sun.enterprise.glassfish.bootstrap.Constants.INSTANCE_ROOT_URI_PROP_NAME,
                 new File(a[3]).toURI().toString());
         if (a.length > 5) {
-            // 复现历史现场: 清掉现有声明, 注入指定的特性集
+            // 复现历史现场: 声明三通道全部归一为指定特性集
+            // 通道1/2: props 键 (install+域级 osgi.properties) —— 清掉再注入
+            List<String> toRemove = new ArrayList<>();
             for (String k : props.stringPropertyNames()) {
                 if (k.startsWith("payara.feature.")) {
-                    props.remove(k);
+                    toRemove.add(k);
                 }
             }
+            for (String k : toRemove) {
+                props.remove(k);
+            }
+            // 通道3: domain.xml 的 feature-manager 元素 —— 影子 config 目录, 副本剔除该元素
+            File shadow = new File(System.getProperty("java.io.tmpdir"), "probe3-shadow");
+            File shadowCfg = new File(shadow, "config");
+            shadowCfg.mkdirs();
+            File domXml = new File(new File(a[3]), "config/domain.xml");
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(domXml), "UTF-8"));
+                 java.io.PrintWriter w = new java.io.PrintWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(new File(shadowCfg, "domain.xml")), "UTF-8"))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (!line.contains("<feature-manager")) {
+                        w.println(line);
+                    }
+                }
+            }
+            props.setProperty(com.sun.enterprise.glassfish.bootstrap.Constants.INSTANCE_ROOT_URI_PROP_NAME,
+                    shadow.toURI().toString());
             for (String f : a[5].split(",")) {
                 f = f.trim();
                 if (!f.isEmpty()) {
                     props.setProperty("payara.feature." + f, "true");
                 }
             }
-            System.out.println("声明覆盖: " + a[5]);
+            System.out.println("声明覆盖: " + a[5] + " (清 props 声明 " + toRemove.size() + " 条; featureManager 经影子目录屏蔽)");
         }
         FeatureResolver.applyTo(props);
 
