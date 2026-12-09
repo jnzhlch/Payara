@@ -145,10 +145,19 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 
 ### 工程解耦完成（2026-12-09 第二阶段）：JSP/WebSocket 恢复可裁
 
+### 工程解耦完成（2026-12-09 第二阶段）：JSP/WebSocket 恢复可裁
+- 修改 web-glue/web-core 源码与 manifest（详见提交 aa2d9575cd）：bnd optional import + 运行期防御 3 处 + PECoyoteWriter 去标记接口
+
 ### web-slim 启动收益测量（2026-12-09）：**本机不可测，工具已备移交 Linux 被测机**
 - `bin/slim-bench.sh`（交替 A/B：web-slim,admin-rest vs web,admin-rest；每轮切声明+清 cache+启动+8080 首响应计时+停；输出 bundle 数差与时序中位差）——**本机跑不通的原因非脚本**：多轮实验后本机环境脏化（挂死 JVM 对 jps 不可见/枚举挂、taskkill 慢、双峰噪声叠加），prepare-clean.sh 预清理后仍出现「域 JVM 活但端口不监听」的启动异常——正是「时序测量移交 Linux」原决策的重申
 - Linux 被测机使用：`slim-bench.sh 5`（5 轮/侧交替）+ 先 `decouple-verify.sh` 建 hello2 登记；期望结论=web-slim 相对 web 的 bundle 安装面差（52 jar：CDI 36 + JSP/WS 实现 16）与时序差
 - **bash 坑新增**：后台进程继承命令替换的 stdout 管道写端会令 `VAR=$(func)` 永久阻塞（后台必须重定向到文件）；jps 对挂死 JVM 枚举异常，进程匹配用 wmic 精准命令行
+
+### WSL 验证路线（2026-12-09，进行中——环境已建，域启动未通）
+- **已达成**：WSL Ubuntu-26.04 装 openjdk-21（`wsl -u root apt install` 免密）；发行版+域 rsync 到原生 FS（/home/zlc/payara-slim-bench/install，142M，真实 Linux I/O）；Windows→WSL 路径修正（sed 反斜杠转义）；声明三通道清理（osgi.properties 双级+featureManager 残留）；**执行通道=mvn exec 调 wsl.exe + bash /mnt/d/.../script.sh**（auto mode 拦 wsl 直跑）
+- **卡点**：域 JVM 起但 4848 不就绪——最后活动=4 个登记应用加载警告（war 源为 Windows 路径无效被跳过，预期），此后卡住；verbose 输出曾到 JMX 阶段（240s 轮）；**启动极慢或早期卡死原因未定位**（候选：WSL 网络/文件锁/JDK 21.0.13 差异/冷 cache bundle 重装慢）
+- **WSL 特有坑**：/tmp 随实例空闲关停清空（日志写 /home 持久路径）；jps 对挂死 JVM 不可见；bash -c 多语句参数会被拆（走脚本文件）；sed 链式插入与反斜杠转义多次踩
+- 下一步候选：继续 WSL 调试（verbose 全量输出分析启动卡点）或真实 Linux 机（slim-bench.sh 直接可用）
 - 用户定向「工程分离解耦」→ 修改 web-glue/web-core 源码与 manifest，把 fail-fast 链的硬依赖转为可裁：
   - **web-glue pom**：maven-bundle-plugin Import-Package 标 `jakarta.servlet.jsp.*`/`org.glassfish.jsp.*`/`org.glassfish.wasp.*`/`org.apache.taglibs.*` 全 optional（先例=hk2-config 的 Bean Validation optional）
   - **web-core pom**：`org.glassfish.tyrus.*`/`jakarta.websocket.*` optional
