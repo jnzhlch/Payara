@@ -142,6 +142,19 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - 维护性修复（2026-12-07）：ejb-lite 16-jar 修正版提升为 verified（verified-features/ejb-lite.properties，头部如实标注 13/16 已覆盖、3 jar 待回归）；DEPS 补 jpa→jca 边；删除 emit 对 verified 头部的统一改写（避免丢失验证状态细节）；skip 硬编码列表改为「verified-dir 有同名即跳过」——否则重跑 emit 会把 ejb-lite 回退成 packager 4-jar 草稿并丢 jca 边
 
 ## web 容器特性化细化（2026-12-08~09）
+
+### 工程解耦完成（2026-12-09 第二阶段）：JSP/WebSocket 恢复可裁
+- 用户定向「工程分离解耦」→ 修改 web-glue/web-core 源码与 manifest，把 fail-fast 链的硬依赖转为可裁：
+  - **web-glue pom**：maven-bundle-plugin Import-Package 标 `jakarta.servlet.jsp.*`/`org.glassfish.jsp.*`/`org.glassfish.wasp.*`/`org.apache.taglibs.*` 全 optional（先例=hk2-config 的 Bean Validation optional）
+  - **web-core pom**：`org.glassfish.tyrus.*`/`jakarta.websocket.*` optional
+  - **代码防御 3 处**：WebContainer.setJspFactory 与 ParserUtils 初始化 catch NoClassDefFoundError（wasp 缺失降级纯 servlet 运行）；WebModuleListener 的 JSP 探针注册同防；PECoyoteWriter 去 `implements ByteWriter`（空标记接口，缺失时整类不可加载且为响应路径必经——去掉后 JSP 输出降级 Writer 字符路径，仅损失字节直写优化）
+- **闭环验证（decouple-verify.sh / decouple-jsp-verify.sh / jsf-body.sh）**：
+  1. **web-slim（21 jar，无 JSP/WS 实现）+admin-rest 域**：启动无 OSGi 解析错误、部署 hello2.war、`hello-feature-web` 响应正确 ✓
+  2. **web-slim+jsp 特性（6 jar：wasp/jsp-api/jstl-api/expressly/jspcaching/jstl-connector）**：`HTTP 200 + JSP-OK 渲染` ✓（JSP 首次编译 15~45s，curl 需长超时）
+- **最终特性形态**：web-slim=纯 servlet 核心 21 jar（新 verified 清单）；jsp=6 jar 独立可裁特性（web-slim.dependencies=web 可用）；jsf=2 jar（同前）；原 web 37-jar 全功能版保留（verified-features/web.properties）
+- wasp 为外部构件（org.glassfish.wasp:wasp）不可改源码——其 jstl-api 硬依赖由「jsp 特性内同组绑定」解决
+
+### 清单迭代（2026-12-08~09 第一阶段，fail-fast 证据链）
 - 需求：servlet/jsp/jsf/websocket 分设特性。方法：verified 清单划分 + refine-web-verify.sh boot 迭代（每轮域声明→启动→部署对应应用→探测）
 - **boot 迭代 fail-fast 链实证（逐层收缩）**：web-glue→jakarta.servlet.jsp-api→wasp(org.glassfish.jsp.api)→wasp→jakarta.servlet.jsp.jstl-api；web-core→tyrus-container-servlet→jakarta.websocket-api/**client-api**（根包 jakarta.websocket 在 client-api jar，server-api 只导 server 子包）→tyrus-core/server/spi→tyrus-client——**JSP 与 WebSocket 与容器桥接深度耦合，均无可裁空间**
 - **最终边界**：web=37 jar（原版+jstl-api/websocket-api/client-api 修正，jsp/ws 全留）；**jsf=2 jar 独立特性**（jakarta.faces+jsf-connector，自 web 移出，声明 jsf 时加入）；**jsp/websocket 特性取消**（实证不可裁，清单已删）

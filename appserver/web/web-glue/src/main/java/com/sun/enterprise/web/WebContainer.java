@@ -395,6 +395,10 @@ public class WebContainer implements org.glassfish.api.container.Container, Post
                 ParserUtils.setEntityResolver(serviceLocator.<EntityResolver>getService(EntityResolver.class, "web"));
             } catch (MalformedURLException e) {
                 logger.log(SEVERE, EXCEPTION_SET_SCHEMAS_DTDS_LOCATION, e);
+            } catch (NoClassDefFoundError e) {
+                // 特性化细化（PLAN.md 2026-12-09）: wasp 缺失时跳过 JSP 解析器初始化（同 setJspFactory 降级）
+                logger.log(Level.INFO, LogFacade.PROPERTY_NOT_YET_SUPPORTED,
+                        "JSP engine (wasp) not present: ParserUtils initialization skipped");
             }
 
             instanceName = _serverContext.getInstanceName();
@@ -2414,7 +2418,14 @@ public class WebContainer implements org.glassfish.api.container.Container, Post
 
     private static synchronized void setJspFactory() {
         if (JspFactory.getDefaultFactory() == null) {
-            JspFactory.setDefaultFactory(new JspFactoryImpl());
+            try {
+                JspFactory.setDefaultFactory(new JspFactoryImpl());
+            } catch (NoClassDefFoundError e) {
+                // 特性化细化（PLAN.md 2026-12-09）: JSP 引擎(wasp)作为可裁特性缺失时,
+                // 容器降级为纯 servlet 运行——跳过 JspFactory 初始化, JSP 部署将报错但其余功能不受影响
+                logger.log(Level.INFO, LogFacade.PROPERTY_NOT_YET_SUPPORTED,
+                        "JSP engine (wasp) not present: JspFactory initialization skipped");
+            }
         }
     }
 

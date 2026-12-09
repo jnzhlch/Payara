@@ -75,9 +75,12 @@ public class PECoyoteResponse extends Response {
     }*/
     // END GlassFish 898
 
+    // 特性化细化（PLAN.md 2026-12-09）: 去掉 implements org.glassfish.jsp.api.ByteWriter——
+    // ByteWriter 是 wasp 对容器的标记接口（无方法, wasp 以 instanceof 检测字节直写优化）,
+    // wasp 缺失时该 implements 会使本类（响应路径必经）无法加载。去掉后 JSP 输出降级为
+    // Writer 字符路径（仅损失字节直写优化）, wasp 在位时 JSP 渲染功能不受影响。
     static class PECoyoteWriter
-                    extends org.apache.catalina.connector.CoyoteWriter
-                    implements org.glassfish.jsp.api.ByteWriter {
+                    extends org.apache.catalina.connector.CoyoteWriter {
 
         public PECoyoteWriter(OutputBuffer ob) {
             super(ob);

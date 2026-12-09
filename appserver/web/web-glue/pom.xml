@@ -97,6 +97,25 @@
                 <directory>src/main/resources</directory>
             </resource>
         </resources>
+        <plugins>
+            <!-- web 容器特性化细化（PLAN.md 2026-12-09）: JSP 引擎(wasp)可裁,
+                 JSP 桥接类对容器为可选依赖, 缺失时运行期防御降级（见 WebContainer.setJspFactory 等） -->
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <configuration>
+                    <instructions>
+                        <Import-Package>
+                            jakarta.servlet.jsp.*;resolution:=optional,
+                            org.glassfish.jsp.*;resolution:=optional,
+                            org.glassfish.wasp.*;resolution:=optional,
+                            org.apache.taglibs.*;resolution:=optional,
+                            *
+                        </Import-Package>
+                    </instructions>
+                </configuration>
+            </plugin>
+        </plugins>
     </build>
     
     <dependencies>

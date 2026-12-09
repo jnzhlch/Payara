@@ -185,4 +185,23 @@
             <artifactId>mockito-core</artifactId>
         </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <!-- web 容器特性化细化（PLAN.md 2026-12-09）: WebSocket 实现链(tyrus)可裁,
+                 catalina 对 WS 桥的依赖为可选（InputBuffer 仅 WS 升级路径引用, 非 WS 请求不触发） -->
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <configuration>
+                    <instructions>
+                        <Import-Package>
+                            org.glassfish.tyrus.*;resolution:=optional,
+                            jakarta.websocket.*;resolution:=optional,
+                            *
+                        </Import-Package>
+                    </instructions>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

@@ -291,9 +291,15 @@ final class WebModuleListener
         // END SJSAS 6311155
 
         // Configure JSP monitoring
-        servletContext.setAttribute(
-            "org.glassfish.jsp.monitor.probeEmitter",
-            new JspProbeEmitterImpl(webModule));
+        // 特性化细化（PLAN.md 2026-12-09）: wasp 缺失时 JspProbeEmitterImpl 的父接口
+        // (org.glassfish.jsp.api.JspProbeEmitter) 不可加载, 跳过 JSP 探针注册
+        try {
+            servletContext.setAttribute(
+                "org.glassfish.jsp.monitor.probeEmitter",
+                new JspProbeEmitterImpl(webModule));
+        } catch (NoClassDefFoundError e) {
+            _logger.log(Level.INFO, "JSP engine (wasp) not present: JSP probe emitter registration skipped");
+        }
 
         // Pass BeanManager's ELResolver as ServletContext attribute
         // (see IT 11168)
