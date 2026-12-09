@@ -141,6 +141,14 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - 语义命名映射表与依赖边在 emit-dist-features.py 内维护；新依赖边必须先过部署验证
 - 维护性修复（2026-12-07）：ejb-lite 16-jar 修正版提升为 verified（verified-features/ejb-lite.properties，头部如实标注 13/16 已覆盖、3 jar 待回归）；DEPS 补 jpa→jca 边；删除 emit 对 verified 头部的统一改写（避免丢失验证状态细节）；skip 硬编码列表改为「verified-dir 有同名即跳过」——否则重跑 emit 会把 ejb-lite 回退成 packager 4-jar 草稿并丢 jca 边
 
+## web 容器特性化细化（2026-12-08~09）
+- 需求：servlet/jsp/jsf/websocket 分设特性。方法：verified 清单划分 + refine-web-verify.sh boot 迭代（每轮域声明→启动→部署对应应用→探测）
+- **boot 迭代 fail-fast 链实证（逐层收缩）**：web-glue→jakarta.servlet.jsp-api→wasp(org.glassfish.jsp.api)→wasp→jakarta.servlet.jsp.jstl-api；web-core→tyrus-container-servlet→jakarta.websocket-api/**client-api**（根包 jakarta.websocket 在 client-api jar，server-api 只导 server 子包）→tyrus-core/server/spi→tyrus-client——**JSP 与 WebSocket 与容器桥接深度耦合，均无可裁空间**
+- **最终边界**：web=37 jar（原版+jstl-api/websocket-api/client-api 修正，jsp/ws 全留）；**jsf=2 jar 独立特性**（jakarta.faces+jsf-connector，自 web 移出，声明 jsf 时加入）；**jsp/websocket 特性取消**（实证不可裁，清单已删）
+- **端到端验证**：web,admin-rest 域部署 servlet 应用 ✓（hello-feature-web）；web,jsp,admin-rest 部署 jsp 应用 ✓（JSP-OK 渲染，jsp 特性取消前验证——expressly/jstl-api 现已归 web）；web,jsf,admin-rest 部署 jsf 应用 **404**（FacesServlet 未接管，原始 xhtml 输出）
+- **jsf 404 定性**：全量域对照（jsf-full-control.sh）**同样 404**（形态不同：全量=容器 404 页，裁剪=静态 xhtml 输出）→ **基线的 JSF 部署问题连带**（jakarta.faces bundle 的类对 web-app 不可见/Mojarra 未初始化），非特性化引入；jsf 特性边界保留（裁剪域可不含 faces jar），端到端待基线 JSF 问题解决
+- 迭代工具教训：sed 链式插入互踩三次（改用 Write 全量清单）；kill_stale 的 grep 需匹配反斜杠路径；部署撞持久化登记需先 undeploy；probe3 离线实证是区分「清单 vs 运行时」问题的利器
+
 ## 二期 P2-3 实施进展（2026-11-24~25）
 - ✅ 已提交：`c35ca697c3`/`cc3d3c385f`（feature-manager 元素）、`0aba6d3895`/`20ecffa341`（控制台短路）、`1d9e906d2c`（运行时装配 FeatureProvisioner + payara-add-feature 命令 + ADR 0002 修订）、`54afaffa05`（工具链归档）。已推送 origin。
 - ✅ 机制验证：运行中装配 ejb-lite+jpa+concurro → 239 bundle 全部装入、habitat 补装生效（EJB/JPA 容器类注入成功）、声明写回
