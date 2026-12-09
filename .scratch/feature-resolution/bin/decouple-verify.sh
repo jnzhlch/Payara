@@ -59,11 +59,14 @@ while ! curl -s -o /dev/null --max-time 2 "http://127.0.0.1:4848" 2>/dev/null; d
 done
 echo "  4848 就绪"
 tail -c +$((LOG_BEFORE + 1)) "$LOG" | grep -a "Unable to resolve" | head -1 | head -c 300 || echo "  （无 OSGi 解析错误）"
+# 等启动期自动加载（RunLevel 线程）完成——否则 deploy 撞 already-loaded 竞态
+sleep 10
+asadmin "$RUN" list-applications > /dev/null 2>&1 || true
 
 echo "== 部署 hello.war =="
 asadmin "$RUN" undeploy hello2 > /dev/null 2>&1 || true
 asadmin "$RUN" deploy --force=true "$HELLO_WAR" > /tmp/decouple-deploy.out 2>&1 || true
-sleep 3
+sleep 5
 BODY=$(curl -s --max-time 15 "http://127.0.0.1:8080/hello2/hello" || echo "(连接失败)")
 echo "GET /hello2/hello → $(echo "$BODY" | head -c 120)"
 case "$BODY" in

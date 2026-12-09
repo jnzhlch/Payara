@@ -151,7 +151,8 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - **闭环验证（decouple-verify.sh / decouple-jsp-verify.sh / jsf-body.sh）**：
   1. **web-slim（21 jar，无 JSP/WS 实现）+admin-rest 域**：启动无 OSGi 解析错误、部署 hello2.war、`hello-feature-web` 响应正确 ✓
   2. **web-slim+jsp 特性（6 jar：wasp/jsp-api/jstl-api/expressly/jspcaching/jstl-connector）**：`HTTP 200 + JSP-OK 渲染` ✓（JSP 首次编译 15~45s，curl 需长超时）
-- **最终特性形态**：web-slim=纯 servlet 核心 21 jar（新 verified 清单）；jsp=6 jar 独立可裁特性（web-slim.dependencies=web 可用）；jsf=2 jar（同前）；原 web 37-jar 全功能版保留（verified-features/web.properties）
+- **最终特性形态**：web-slim=纯 servlet 核心 21 jar 且 **零 CDI**（无 feature.dependencies——cdi 边解除验证通过：无 weld 下 JCDIService null 防御原生生效、部署响应正确；天然规避基线 weld 部署问题）；jsp=6 jar 独立可裁特性；jsf=2 jar（同前）；原 web 37-jar 全功能版保留（verified-features/web.properties）
+- **部署竞态教训**：4848 就绪≠启动期自动加载（RunLevel 线程）完成——deploy 需等 list-applications 稳定（sleep 10），否则撞 already-loaded（多轮复现）
 - wasp 为外部构件（org.glassfish.wasp:wasp）不可改源码——其 jstl-api 硬依赖由「jsp 特性内同组绑定」解决
 
 ### 清单迭代（2026-12-08~09 第一阶段，fail-fast 证据链）
