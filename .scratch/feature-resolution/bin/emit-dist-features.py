@@ -45,9 +45,12 @@ SEMANTIC = {
 
 # 已 boot 验证的依赖边（勿凭记忆扩充; 新边必须先过部署验证）
 DEPS = {
-    'web': ['cdi'],
+    'web': ['cdi'],       # web=37-jar 全功能版
     'admin-rest': ['jersey'],
-    'jpa': ['jca'],   # 2026-11-25: jpa 测试应用经 jca (connector/connectors-runtime) 装载验证
+    'jpa': ['jca'],       # 2026-11-25: jpa 测试应用经 jca (connector/connectors-runtime) 装载验证
+    'web-slim': [],       # 2026-12-09: 21-jar 纯 servlet 核心, 零依赖（cdi 边解除已验证）
+    'jsp': ['web-slim'],  # 2026-12-09: jsp 叠加在 web-slim 上=27 jar 完整 JSP 能力（boot 验证 JSP-OK）
+    'jsf': ['web-slim'],  # 2026-12-09: jsf 边界保留（端到端渲染待基线 JSF 问题）; websocket 特性取消（与容器焊死）
 }
 
 # 生成草稿里已知不可解析、需从清单剔除的 jar（与全量发行版同等状态）

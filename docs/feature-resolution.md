@@ -50,12 +50,17 @@ asadmin deploy myapp.war
 
 | 特性名 | 内容 | bundle 数 | 依赖 |
 |---|---|---|---|
-| `web` | Servlet/JSP 容器（web-core/web-glue/war-util/wasp/EL/JSTL/websocket/soteria） | 36 | cdi |
+| `web-slim` | **纯 servlet 容器核心**（web-core/web-glue/war-util/soteria/EL-API，零 CDI/JSP/WS 实现） | 21 | — |
+| `web` | 全功能 web 容器（web-slim + JSP/JSTL/EL + WebSocket/Tyrus） | 37 | cdi |
+| `jsp` | JSP 引擎（wasp）+ JSTL/EL（叠加在 web-slim 上恢复 .jsp 渲染） | 6 | web-slim |
+| `jsf` | Mojarra FacesServlet（叠加在 web-slim 上声明 faces 支持；端到端渲染待基线 JSF 问题修复） | 2 | web-slim |
 | `cdi` | Weld CDI 实现 + javaee 部署支撑 | 36 | — |
 | `admin-rest` | asadmin 远程命令/REST 管理协议服务端 | 30 | jersey |
 | `jersey` | JAX-RS 运行时（Jersey + Grizzly 容器提供者） | 9 | — |
 
-**生成草稿**（清单已随发行版发布，但尚未逐个 boot 验证，使用前需自行验证）：`jpa` `ejb-lite` `jsf` `jdbc` `jta` `jts` `ha` `hazelcast` `healthcheck` `requesttracing` `notification` `json` `gui` `jmx-monitoring` `payara-rest-endpoints` `payara-executor-service` `asadmin-recorder` `phonehome` `environment-warning` `payara-micro` `h2db` `cluster` `corba-base` `grizzly-full` `management` `common` `common-web` `appserver-core` `glassfish-jca` `glassfish-nucleus` 等 27 份。
+**web 容器分层说明**（2026-12-09 特性化细化）：`web-slim` 是解耦后的纯 servlet 核心——微服务场景下部署纯 servlet/WAR 应用（无 JSP/CDI/WS 需求）时用它替代 `web`，少装 16 jar 且天然不含 weld。需要 JSP 时**叠加声明 `jsp`**（web-slim+jsp=27 jar，JSP 渲染已验证）；WebSocket 与 JSP 的实现与容器桥接深度耦合（fail-fast 实证链见 PLAN.md），随 `web` 全功能版提供。
+
+**生成草稿**（清单已随发行版发布，但尚未逐个 boot 验证，使用前需自行验证）：`jpa` `ejb-lite` `jdbc` `jta` `jts` `ha` `hazelcast` `healthcheck` `requesttracing` `notification` `json` `gui` `jmx-monitoring` `payara-rest-endpoints` `payara-executor-service` `asadmin-recorder` `phonehome` `environment-warning` `payara-micro` `h2db` `cluster` `corba-base` `grizzly-full` `management` `common` `common-web` `appserver-core` `glassfish-jca` `glassfish-nucleus` 等 27 份。
 
 清单文件格式：
 
@@ -150,7 +155,9 @@ payara-add-feature --dryrun jpa        # 只预检不动框架
 2. **部分特性清单未 boot 验证**（§4 草稿清单）：每个特性启用前需 census 式迭代验证（方法与工具齐备，每个约 30-60 分钟）
 3. **bcel/ldapbp 类 JDK/发行版缺口**：`bcel.jar`（无 commons-io 提供者）与 `ldapbp-repackaged.jar`（JDK 17+ 无 java.security.acl）在发行版中本就不可解析，清单已剔除，引用它们的组件走可选依赖路径
 4. **启动时间收益数字待 Linux 测试机**：Windows 桌面机双峰噪声（同配置漂移 4.7 倍）无法分辨启动差异（A/B/A 实测记录见 PLAN.md）；结构收益（安装面 -37%）已实锤
-5. **二期路线**：featureManager 域元素（替代 -D 载体）、运行时 habitat extender（启动后加特性）、auto-feature（按部署内容自动补特性）、RunLevel PostStartup 延迟实例化
+5. **基线 JSF 部署问题**（非特性化引入，全量域同样复现）：声明 `jsf` 特性后 FacesServlet 部署可完成但 .xhtml 渲染 404——jakarta.faces bundle 的类对 web 应用不可见/Mojarra 未初始化；独立课题待查（PLAN.md web 容器细化节）
+6. **JSP 首次编译耗时**：`web-slim+jsp` 组合下首个 .jsp 请求的 Jasper 编译约 15~45s（初始化+javac），生产环境建议部署前预编译或预热
+7. **二期路线**：featureManager 域元素（替代 -D 载体）、运行时 habitat extender（启动后加特性）、auto-feature（按部署内容自动补特性）、RunLevel PostStartup 延迟实例化
 
 ## 10. 里程碑记录
 
