@@ -151,10 +151,12 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - Linux 被测机使用：`slim-bench.sh 5`（5 轮/侧交替）+ 先 `decouple-verify.sh` 建 hello2 登记；期望结论=web-slim 相对 web 的 bundle 安装面差（52 jar：CDI 36 + JSP/WS 实现 16）与时序差
 - **bash 坑新增**：后台进程继承命令替换的 stdout 管道写端会令 `VAR=$(func)` 永久阻塞（后台必须重定向到文件）；jps 对挂死 JVM 枚举异常，进程匹配用 wmic 精准命令行
 
-### web-slim 启动时间分解（2026-12-10，WSL 182-bundle 域，`bin/wsl-decompose.sh`）
-- **热启动（cache 常驻）total 2625ms = startup services 559ms（21%）+ 前置段 ~2066ms（JVM 类加载+Felix 框架+bundle 解析+HK2 habitat 初始化）**；基线一致性极佳（2636/2636 双轮同值，测量方法有效）
-- 冷启动（cache 清）total 3739ms：**bundle 重装成本 1114ms**——生产 cache 常驻的价值实锤
-- 结论：RunLevel 服务并行化上限 ~600ms；**主攻=前置 2.5s 的类加载与框架段**
+### web-slim 启动时间分解（2026-12-10，WSL 182-bundle 域，`bin/wsl-decompose.sh`+`wsl-boot-phases.sh`）
+- **冷启动 total 4231ms：Felix 段 3618ms（85.5%）+ startup services 613ms（14.5%）**；热启动（cache 常驻）total 4255ms：Felix 段 3461ms（**cache 常驻只省 157ms**）；基线一致性极佳（2636/2636 双轮同值）
+- **决定性结论：Felix 段 ~3.5s 与 cache 基本无关**——构成=182 bundle 的 OSGi resolver 全图 wiring + HK2 descriptor 装载注册（osgi-adapter）+ JVM 类加载——**bundle 重装 I/O 只占 ~157ms**
+- 服务级明细：Grizzly 监听 6ms、admin-listener 0ms——HK2 服务本身极快
+- **优化含义**：① 特性化继续减 bundle 收益边际递减（resolver ∝ 依赖边数）② **结构性解=Static 模式（ADR 0001 备选，去 OSGi resolver）**或 **AppCDS（类加载部分，待 agent 冲突解决）** ③ RunLevel 并行化无意义（服务本身 613ms）
+- **下一步**：JFR（-XX:StartFlightRecording）细分 Felix 段内部（resolver vs HK2 装载 vs 类加载占比）
 
 ### AppCDS 实验（2026-12-10，受阻收口）
 - 训练启动（-XX:ArchiveClassesAtExit+UnlockDiagnosticVMOptions）**归档未生成**，报「Must enable AllowArchivingWithJavaAgent in order to run Java agent during CDS dumping」
