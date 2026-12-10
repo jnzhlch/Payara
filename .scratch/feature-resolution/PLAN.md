@@ -155,8 +155,14 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - **冷启动 total 4231ms：Felix 段 3618ms（85.5%）+ startup services 613ms（14.5%）**；热启动（cache 常驻）total 4255ms：Felix 段 3461ms（**cache 常驻只省 157ms**）；基线一致性极佳（2636/2636 双轮同值）
 - **决定性结论：Felix 段 ~3.5s 与 cache 基本无关**——构成=182 bundle 的 OSGi resolver 全图 wiring + HK2 descriptor 装载注册（osgi-adapter）+ JVM 类加载——**bundle 重装 I/O 只占 ~157ms**
 - 服务级明细：Grizzly 监听 6ms、admin-listener 0ms——HK2 服务本身极快
-- **优化含义**：① 特性化继续减 bundle 收益边际递减（resolver ∝ 依赖边数）② **结构性解=Static 模式（ADR 0001 备选，去 OSGi resolver）**或 **AppCDS（类加载部分，待 agent 冲突解决）** ③ RunLevel 并行化无意义（服务本身 613ms）
-- **下一步**：JFR（-XX:StartFlightRecording）细分 Felix 段内部（resolver vs HK2 装载 vs 类加载占比）
+- **类加载时间线细化**（`analyze-classload.sh`，-Xlog:class+load 毫秒 uptime）：
+  - 0-0.5s：**1784 类**（JVM bootstrap+glassfish.jar 核心类）
+  - **0.39→1.83s：1.44s 无类加载空窗**（最大单一时段——Felix bundle 安装+resolver 全图 wiring+HK2 descriptor 解析）
+  - 2.0-2.5s：181 类（bundle 类激活）
+  - 2.5s 后：仅 3 类（服务运行期惰性）——**类加载活跃仅 ~0.7s（18%），非类加载段 ~3.1s（82%）**
+- **AppCDS 收益预期修正**：类加载只占 18%，AppCDS 上限 ~0.7s（且实测负收益——OSGi BundleClassLoader 不兼容 CDS）——**AppCDS 路线正式关闭**
+- **优化决策**：**最大单一时段 = Felix bundle 安装+resolver 的 1.44s 空窗**——针对性解只有 **Static 模式（去 OSGi resolver，ADR 0001 备选）**；HK2 服务段（613ms）并行化收益次之
+- 分析工具：`bin/analyze-classload.sh`（0.5s 分桶/gap 检测/包名 TOP12——org.apache.felix 286、java.* 系、org.osgi.framework 70）
 
 ### AppCDS 实验（2026-12-10，**负收益定案**）
 - **第一轮**：训练归档未生成（`Must enable AllowArchivingWithJavaAgent`——flashlight-agent 经 launcher 硬注入（GFLauncher:945，monitoring-enabled 缺省 true）；`monitoring-enabled="false"` 关闭后**归档生成**（25.9MB，训练轮因 rest-service 解析失败提前停，归档内容不完整）
