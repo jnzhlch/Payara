@@ -144,8 +144,6 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 ## web 容器特性化细化（2026-12-08~09）
 
 ### 工程解耦完成（2026-12-09 第二阶段）：JSP/WebSocket 恢复可裁
-
-### 工程解耦完成（2026-12-09 第二阶段）：JSP/WebSocket 恢复可裁
 - 修改 web-glue/web-core 源码与 manifest（详见提交 aa2d9575cd）：bnd optional import + 运行期防御 3 处 + PECoyoteWriter 去标记接口
 
 ### web-slim 启动收益测量（2026-12-09）：**本机不可测，工具已备移交 Linux 被测机**
@@ -153,11 +151,14 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - Linux 被测机使用：`slim-bench.sh 5`（5 轮/侧交替）+ 先 `decouple-verify.sh` 建 hello2 登记；期望结论=web-slim 相对 web 的 bundle 安装面差（52 jar：CDI 36 + JSP/WS 实现 16）与时序差
 - **bash 坑新增**：后台进程继承命令替换的 stdout 管道写端会令 `VAR=$(func)` 永久阻塞（后台必须重定向到文件）；jps 对挂死 JVM 枚举异常，进程匹配用 wmic 精准命令行
 
-### WSL 验证路线（2026-12-09，进行中——环境已建，域启动未通）
+### WSL 验证路线（2026-12-09~10）：**环境打通 + 首批 Linux 环境测量数据**
 - **已达成**：WSL Ubuntu-26.04 装 openjdk-21（`wsl -u root apt install` 免密）；发行版+域 rsync 到原生 FS（/home/zlc/payara-slim-bench/install，142M，真实 Linux I/O）；Windows→WSL 路径修正（sed 反斜杠转义）；声明三通道清理（osgi.properties 双级+featureManager 残留）；**执行通道=mvn exec 调 wsl.exe + bash /mnt/d/.../script.sh**（auto mode 拦 wsl 直跑）
-- **卡点**：域 JVM 起但 4848 不就绪——最后活动=4 个登记应用加载警告（war 源为 Windows 路径无效被跳过，预期），此后卡住；verbose 输出曾到 JMX 阶段（240s 轮）；**启动极慢或早期卡死原因未定位**（候选：WSL 网络/文件锁/JDK 21.0.13 差异/冷 cache bundle 重装慢）
-- **WSL 特有坑**：/tmp 随实例空闲关停清空（日志写 /home 持久路径）；jps 对挂死 JVM 不可见；bash -c 多语句参数会被拆（走脚本文件）；sed 链式插入与反斜杠转义多次踩
-- 下一步候选：继续 WSL 调试（verbose 全量输出分析启动卡点）或真实 Linux 机（slim-bench.sh 直接可用）
+- **五特性之谜破案（FeatureResolver 来源诊断日志）**：诊断版 glassfish.jar（applyTo 逐通道打印）实锤——`domainXml=[admin-rest,ejb-lite,jpa,web]`（**featureManager 残留在 WSL domain.xml，rsync 重拷覆盖了清理**）；修法=每次启动前 sed 删 feature-manager 行；修复后解析=181 bundle（web-slim,admin-rest 闭包）✓
+- **WSL 交替测量（wsl-slim-bench.sh 5 轮/侧，A=web-slim 182 vs B=web 220）**：
+  - A 各轮 6977/6819/3769/3231/3239 → 中位 **3769ms**；B 各轮 6941/5871/3966/3503/2917 → 中位 **3966ms**
+  - **中位差 197ms（web-slim 快 ~5%），方向正确**；轮间噪声大（2917~6977），前两轮含 OS 缓冷；**小样本初步数据，正式结论需更多轮/裸机**
+  - bundle 差 38（182 vs 220）= CDI 系+JSP/WS 实现系的安装面缩减实证
+- **WSL 特有坑**：/tmp 随实例空闲关停清空（日志写 /home 持久路径）；jps 对挂死 JVM 不可见；bash -c 多语句参数会被拆（走脚本文件）；sed 链式插入与反斜杠转义多次踩；**部署竞态**：4848 就绪≠RunLevel 自动加载完成（deploy 前 sleep+list-applications 稳定）
 - 用户定向「工程分离解耦」→ 修改 web-glue/web-core 源码与 manifest，把 fail-fast 链的硬依赖转为可裁：
   - **web-glue pom**：maven-bundle-plugin Import-Package 标 `jakarta.servlet.jsp.*`/`org.glassfish.jsp.*`/`org.glassfish.wasp.*`/`org.apache.taglibs.*` 全 optional（先例=hk2-config 的 Bean Validation optional）
   - **web-core pom**：`org.glassfish.tyrus.*`/`jakarta.websocket.*` optional

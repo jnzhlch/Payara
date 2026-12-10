@@ -80,11 +80,17 @@ class FeatureResolver {
         Set<String> declared = new LinkedHashSet<>();
         File domainDir = dirFromUri(props.getProperty(
                 com.sun.enterprise.glassfish.bootstrap.Constants.INSTANCE_ROOT_URI_PROP_NAME));
-        if (domainDir != null) {
-            declared.addAll(declaredFromDomainXml(new File(domainDir, "config/domain.xml")));
-        }
-        declared.addAll(collectDeclaredFeatures(props));
-        declared.addAll(collectDeclaredFeatures(System.getProperties()));
+        Set<String> fromDomainXml = domainDir != null
+                ? declaredFromDomainXml(new File(domainDir, "config/domain.xml"))
+                : new LinkedHashSet<>();
+        Set<String> fromProps = collectDeclaredFeatures(props);
+        Set<String> fromSysProps = collectDeclaredFeatures(System.getProperties());
+        declared.addAll(fromDomainXml);
+        declared.addAll(fromProps);
+        declared.addAll(fromSysProps);
+        // 声明来源诊断（WSL 五特性之谜, PLAN.md 2026-12-09）: 逐通道打印
+        logger.log(Level.INFO, "声明来源诊断: domainXml={0}, osgiProps={1}, sysProps={2}",
+                new Object[]{fromDomainXml, fromProps, fromSysProps});
         if (declared.isEmpty()) {
             return; // 未声明特性：维持现状（全量安装）
         }
