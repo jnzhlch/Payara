@@ -158,11 +158,12 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - **优化含义**：① 特性化继续减 bundle 收益边际递减（resolver ∝ 依赖边数）② **结构性解=Static 模式（ADR 0001 备选，去 OSGi resolver）**或 **AppCDS（类加载部分，待 agent 冲突解决）** ③ RunLevel 并行化无意义（服务本身 613ms）
 - **下一步**：JFR（-XX:StartFlightRecording）细分 Felix 段内部（resolver vs HK2 装载 vs 类加载占比）
 
-### AppCDS 实验（2026-12-10，受阻收口）
-- 训练启动（-XX:ArchiveClassesAtExit+UnlockDiagnosticVMOptions）**归档未生成**，报「Must enable AllowArchivingWithJavaAgent in order to run Java agent during CDS dumping」
-- **排查记录**：domain.xml 无 -javaagent；java-config 无 debug-enabled（jdwp 未激活，9009 无监听）；EnableDynamicAgentLoading 仅为允许非加载；加 -XX:+AllowArchivingWithJavaAgent 后仍同错（且 sed 锚点多次失配致参数注入不稳定）——**agent 装载源未定位**（候选：Payara 7.2026.12 启动期的隐形 agent 装载链，或 CDS dump 与 Payara 启动序列的兼容问题）
-- 状态：domain.xml 已恢复干净（CDS 参数清零，域启动验证 ✓）；**CDS 作为开放项**——下次从「Payara 启动期 agent 装载链排查」或「-XX:+AllowArchivingWithJavaAgent+参数注入工具链硬化」两个方向重启
-- 工具沉淀：`bin/wsl-cds-experiment.sh`（jvm-options 注入/清理/对比框架，锚点已修正为 -client 行）、`bin/wsl-cds-train2.sh`（Allow 版训练）、`bin/wsl-cds-restore.sh`（状态恢复）
+### AppCDS 实验（2026-12-10，**负收益定案**）
+- **第一轮**：训练归档未生成（`Must enable AllowArchivingWithJavaAgent`——flashlight-agent 经 launcher 硬注入（GFLauncher:945，monitoring-enabled 缺省 true）；`monitoring-enabled="false"` 关闭后**归档生成**（25.9MB，训练轮因 rest-service 解析失败提前停，归档内容不完整）
+- **第二轮（使用归档）**：CDS total **5061/5061 vs 基线 2636/2636——反而慢 ~2.4s（负收益）**
+- **根因分析**：web-slim 域 5850 个类大多由 **OSGi BundleClassLoader 加载**（不走 app classloader）——AppCDS 归档的主要是 app classloader 的 bootstrap 类；bundle 类的归档需要自定义 classloader 的 CDS 支持（Felix 加载器与 CDS 不兼容）且不完整训练轮的归档质量差；25.9MB mmap 的映射本身也有启动开销
+- **结论**：**AppCDS 对 Payara OSGi 架构不可用/负收益**——类加载提速需 Static 模式（去 OSGi classloader 结构）或其他 JVM 技术（CRaC 等），AppCDS 路线关闭
+- domain.xml 已恢复干净（CDS 参数清零）
 
 ### WSL 验证路线（2026-12-09~10）：**环境打通 + 首批 Linux 环境测量数据**
 - **已达成**：WSL Ubuntu-26.04 装 openjdk-21（`wsl -u root apt install` 免密）；发行版+域 rsync 到原生 FS（/home/zlc/payara-slim-bench/install，142M，真实 Linux I/O）；Windows→WSL 路径修正（sed 反斜杠转义）；声明三通道清理（osgi.properties 双级+featureManager 残留）；**执行通道=mvn exec 调 wsl.exe + bash /mnt/d/.../script.sh**（auto mode 拦 wsl 直跑）
