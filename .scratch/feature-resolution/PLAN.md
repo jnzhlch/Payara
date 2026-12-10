@@ -151,6 +151,17 @@ featureManager 域元素（config-api bean）→ 运行时 habitat extender（HK
 - Linux 被测机使用：`slim-bench.sh 5`（5 轮/侧交替）+ 先 `decouple-verify.sh` 建 hello2 登记；期望结论=web-slim 相对 web 的 bundle 安装面差（52 jar：CDI 36 + JSP/WS 实现 16）与时序差
 - **bash 坑新增**：后台进程继承命令替换的 stdout 管道写端会令 `VAR=$(func)` 永久阻塞（后台必须重定向到文件）；jps 对挂死 JVM 枚举异常，进程匹配用 wmic 精准命令行
 
+### web-slim 启动时间分解（2026-12-10，WSL 182-bundle 域，`bin/wsl-decompose.sh`）
+- **热启动（cache 常驻）total 2625ms = startup services 559ms（21%）+ 前置段 ~2066ms（JVM 类加载+Felix 框架+bundle 解析+HK2 habitat 初始化）**；基线一致性极佳（2636/2636 双轮同值，测量方法有效）
+- 冷启动（cache 清）total 3739ms：**bundle 重装成本 1114ms**——生产 cache 常驻的价值实锤
+- 结论：RunLevel 服务并行化上限 ~600ms；**主攻=前置 2.5s 的类加载与框架段**
+
+### AppCDS 实验（2026-12-10，受阻收口）
+- 训练启动（-XX:ArchiveClassesAtExit+UnlockDiagnosticVMOptions）**归档未生成**，报「Must enable AllowArchivingWithJavaAgent in order to run Java agent during CDS dumping」
+- **排查记录**：domain.xml 无 -javaagent；java-config 无 debug-enabled（jdwp 未激活，9009 无监听）；EnableDynamicAgentLoading 仅为允许非加载；加 -XX:+AllowArchivingWithJavaAgent 后仍同错（且 sed 锚点多次失配致参数注入不稳定）——**agent 装载源未定位**（候选：Payara 7.2026.12 启动期的隐形 agent 装载链，或 CDS dump 与 Payara 启动序列的兼容问题）
+- 状态：domain.xml 已恢复干净（CDS 参数清零，域启动验证 ✓）；**CDS 作为开放项**——下次从「Payara 启动期 agent 装载链排查」或「-XX:+AllowArchivingWithJavaAgent+参数注入工具链硬化」两个方向重启
+- 工具沉淀：`bin/wsl-cds-experiment.sh`（jvm-options 注入/清理/对比框架，锚点已修正为 -client 行）、`bin/wsl-cds-train2.sh`（Allow 版训练）、`bin/wsl-cds-restore.sh`（状态恢复）
+
 ### WSL 验证路线（2026-12-09~10）：**环境打通 + 首批 Linux 环境测量数据**
 - **已达成**：WSL Ubuntu-26.04 装 openjdk-21（`wsl -u root apt install` 免密）；发行版+域 rsync 到原生 FS（/home/zlc/payara-slim-bench/install，142M，真实 Linux I/O）；Windows→WSL 路径修正（sed 反斜杠转义）；声明三通道清理（osgi.properties 双级+featureManager 残留）；**执行通道=mvn exec 调 wsl.exe + bash /mnt/d/.../script.sh**（auto mode 拦 wsl 直跑）
 - **五特性之谜破案（FeatureResolver 来源诊断日志）**：诊断版 glassfish.jar（applyTo 逐通道打印）实锤——`domainXml=[admin-rest,ejb-lite,jpa,web]`（**featureManager 残留在 WSL domain.xml，rsync 重拷覆盖了清理**）；修法=每次启动前 sed 删 feature-manager 行；修复后解析=181 bundle（web-slim,admin-rest 闭包）✓
